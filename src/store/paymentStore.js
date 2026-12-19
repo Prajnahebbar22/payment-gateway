@@ -4,7 +4,8 @@ export const initialPaymentState = {
   message: "",
   transactionId: null,
   amount: null,
-  attemptCount: 0
+  attemptCount: 0,
+  history: []
 };
 
 export const PAYMENT_ACTIONS = {
@@ -15,44 +16,84 @@ export const PAYMENT_ACTIONS = {
   RESET: "RESET"
 };
 
+function updateHistory(history, transaction) {
+  const exists = history.some(
+    item => item.transactionId === transaction.transactionId
+  );
+
+  if (exists) {
+    return history.map(item =>
+      item.transactionId === transaction.transactionId
+        ? { ...item, ...transaction }
+        : item
+    );
+  }
+
+  return [transaction, ...history];
+}
+
+export function loadPaymentState() {
+  try {
+    const saved = localStorage.getItem("paymentHistory");
+
+    return {
+      ...initialPaymentState,
+      history: saved ? JSON.parse(saved) : []
+    };
+  } catch {
+    return initialPaymentState;
+  }
+}
+
 export function paymentReducer(state, action) {
   switch (action.type) {
+    case PAYMENT_ACTIONS.START: {
+      const transaction = {
+        transactionId: action.payload.transactionId,
+        amount: Number(action.payload.amount),
+        currency: action.payload.currency || "INR",
+        status: "processing",
+        timestamp: new Date().toISOString()
+      };
 
-    case PAYMENT_ACTIONS.START:
       return {
         ...state,
         status: "processing",
         message: "Processing your payment...",
-        transactionId: action.payload.transactionId,
-        amount: action.payload.amount,
-        attemptCount: action.payload.attemptCount
+        transactionId: transaction.transactionId,
+        amount: transaction.amount,
+        attemptCount: action.payload.attemptCount,
+        history: updateHistory(state.history, transaction)
       };
+    }
 
     case PAYMENT_ACTIONS.SUCCESS:
-      return {
-        ...state,
-        status: "success",
-        message: action.payload.message,
-        transactionId: action.payload.transactionId,
-        amount: action.payload.amount
-      };
-
     case PAYMENT_ACTIONS.FAILURE:
-      return {
-        ...state,
-        status: "failed",
-        message: action.payload.message
-      };
+    case PAYMENT_ACTIONS.TIMEOUT: {
+      const status = {
+        SUCCESS: "success",
+        FAILURE: "failed",
+        TIMEOUT: "timeout"
+      }[action.type];
 
-    case PAYMENT_ACTIONS.TIMEOUT:
       return {
         ...state,
-        status: "timeout",
-        message: "Payment timed out. Please try again."
+        status,
+        message: action.payload.message,
+        history: updateHistory(state.history, {
+          transactionId: state.transactionId,
+          amount: Number(state.amount),
+          currency: action.payload.currency || "INR",
+          status
+        })
       };
+    }
 
     case PAYMENT_ACTIONS.RESET:
-      return initialPaymentState;
+      return {
+        ...initialPaymentState,
+        history: state.history
+      };
 
     default:
       return state;

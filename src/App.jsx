@@ -1,17 +1,18 @@
 
-import { useState, useReducer } from 'react';
-import './App.css';
+import { useState, useReducer, useEffect } from "react";
+import "./App.css";
 
-import { processPayment } from './services/mockGateway';
+import { processPayment } from "./services/mockGateway";
 
 import {
-  initialPaymentState,
   paymentReducer,
-  PAYMENT_ACTIONS
-} from './store/paymentStore';
+  PAYMENT_ACTIONS,
+  loadPaymentState
+} from "./store/paymentStore";
+
+import TransactionHistory from "./components/TransactionHistory";
 
 function App() {
-  // Form states
   const [cardholder, setCardholder] = useState("");
   const [cardNumber, setCardNumber] = useState("");
   const [expiry, setExpiry] = useState("");
@@ -22,108 +23,116 @@ function App() {
   const [touched, setTouched] = useState({});
   const [transactionId, setTransactionId] = useState(null);
 
-  // Payment lifecycle state
   const [paymentState, dispatch] = useReducer(
     paymentReducer,
-    initialPaymentState
+    undefined,
+    loadPaymentState
   );
 
-  const digits = cardNumber.replace(/\D/g, "");
+  // Save transaction history whenever it changes
+  useEffect(() => {
+    localStorage.setItem(
+      "paymentHistory",
+      JSON.stringify(paymentState.history)
+    );
+  }, [paymentState.history]);
 
-  // Detect card brand
+  const digits = cardNumber.replace(/\s/g, "");
+
+  // Detect card type
   const isAmex = /^(34|37)/.test(digits);
   const isVisa = /^4/.test(digits);
   const isMastercard = /^(5[1-5]|2[2-7])/.test(digits);
 
-  let cardBrand = "";
+  let cardType = "";
 
-  if (isVisa) cardBrand = "VISA";
-  else if (isMastercard) cardBrand = "MASTERCARD";
-  else if (isAmex) cardBrand = "AMEX";
+  if (isAmex) {
+    cardType = "American Express";
+  } else if (isVisa) {
+    cardType = "Visa";
+  } else if (isMastercard) {
+    cardType = "Mastercard";
+  }
 
   // Format card number
-  function handleCardNumberChange(event) {
-    const numbers = event.target.value
-      .replace(/\D/g, "")
-      .slice(0, 16);
-
-    setCardNumber(numbers.replace(/(\d{4})(?=\d)/g, "$1 "));
+  function formatCardNumber(value) {
+    const numbers = value.replace(/\D/g, "").slice(0, 16);
+    return numbers.replace(/(.{4})/g, "$1 ").trim();
   }
 
   // Validate expiry date
-  function isFutureExpiry(value) {
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(value)) {
+  function isValidExpiry(value) {
+    if (!/^\d{2}\/\d{2}$/.test(value)) {
       return false;
     }
 
     const [month, year] = value.split("/").map(Number);
-    const fullYear = 2000 + year;
-    const now = new Date();
 
-    return (
-      fullYear > now.getFullYear() ||
-      (fullYear === now.getFullYear() &&
-        month >= now.getMonth() + 1)
+    if (month < 1 || month > 12) {
+      return false;
+    }
+
+    const expiryDate = new Date(
+      2000 + year,
+      month,
+      0,
+      23,
+      59,
+      59
     );
+
+    return expiryDate >= new Date();
   }
 
-  // Validate all fields
+  // Field validation
   const errors = {
     cardholder:
-      cardholder.trim().length < 2
-        ? "Please enter your name."
+      cardholder.trim().length < 3
+        ? "Enter a valid cardholder name"
         : "",
 
     cardNumber:
-      !cardBrand
-        ? "Enter a supported Visa, Mastercard or Amex number."
-        : isAmex && digits.length !== 15
-          ? "Amex cards must have 15 digits."
-          : !isAmex && digits.length !== 16
-            ? "Card number must have 16 digits."
-            : "",
+      !(
+        (isAmex && digits.length === 15) ||
+        (!isAmex && digits.length === 16)
+      )
+        ? "Enter a valid card number"
+        : !cardType
+          ? "Unsupported card type"
+          : "",
 
     expiry:
-      !isFutureExpiry(expiry)
-        ? "Enter a valid future date in MM/YY format."
+      !isValidExpiry(expiry)
+        ? "Enter a valid future expiry date (MM/YY)"
         : "",
 
     cvv:
-      !/^\d+$/.test(cvv) ||
-      cvv.length !== (isAmex ? 4 : 3)
-        ? `CVV must contain ${isAmex ? 4 : 3} digits.`
+      !new RegExp(`^\\d{${isAmex ? 4 : 3}}$`).test(cvv)
+        ? `CVV must contain ${isAmex ? 4 : 3} digits`
         : "",
 
     amount:
-      amount.trim() === "" ||
-      !Number.isFinite(Number(amount)) ||
-      Number(amount) <= 0
-        ? "Amount must be greater than zero."
+      !amount || Number(amount) <= 0
+        ? "Enter an amount greater than zero"
         : ""
   };
 
   const isFormValid = Object.values(errors).every(
-    (error) => error === ""
+    error => !error
   );
 
   function showError(field) {
-    return touched[field] ? errors[field] : "";
+    return touched[field] && errors[field];
   }
 
-  // Mask card number
-  const maskedNumber =
-    digits.length === 0
-      ? "•••• •••• •••• ••••"
-      : (
-          "•".repeat(Math.max(0, digits.length - 4)) +
-          digits.slice(-4)
-        ).replace(/(.{4})/g, "$1 ").trim();
+  function handleBlur(field) {
+    setTouched(previous => ({
+      ...previous,
+      [field]: true
+    }));
+  }
 
-  // Payment summary values
-  const displayAmount = Number(amount || 0).toFixed(2);
-  const currencySymbol = currency === "INR" ? "₹" : "$";
-
-  // Submit or retry payment
+  // Submit payment
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -135,39 +144,45 @@ function App() {
       amount: true
     });
 
-    if (!isFormValid) return;
+    if (!isFormValid) {
+      return;
+    }
 
-    // Stop if payment already succeeded or retry limit reached
     if (
+      paymentState.status === "processing" ||
       paymentState.status === "success" ||
       paymentState.attemptCount >= 3
     ) {
       return;
     }
 
-    // Generate ID only on the first attempt.
-    // Reuse it for every retry.
+    // Reuse the same ID when retrying
     const currentTransactionId =
       transactionId || crypto.randomUUID();
 
-    setTransactionId(currentTransactionId);
+    if (!transactionId) {
+      setTransactionId(currentTransactionId);
+    }
 
-    // Calculate current attempt
     const currentAttempt = paymentState.attemptCount + 1;
 
     dispatch({
       type: PAYMENT_ACTIONS.START,
       payload: {
         transactionId: currentTransactionId,
-        amount: Number(amount),
+        amount,
+        currency,
         attemptCount: currentAttempt
       }
     });
 
-    // Set timeout controller
     const controller = new AbortController();
 
+    let timedOut = false;
+
+    // Cancel request after 6 seconds
     const timeoutId = setTimeout(() => {
+      timedOut = true;
       controller.abort();
     }, 6000);
 
@@ -175,7 +190,7 @@ function App() {
       const result = await processPayment(
         {
           amount,
-          cardNumber,
+          cardNumber: digits,
           transactionId: currentTransactionId
         },
         controller.signal
@@ -186,41 +201,43 @@ function App() {
       if (result.success) {
         dispatch({
           type: PAYMENT_ACTIONS.SUCCESS,
-          payload: result
+          payload: {
+            message: result.message,
+            currency
+          }
         });
       } else {
-        const failureMessage =
-          currentAttempt === 3
-            ? `${result.message} Maximum attempts reached.`
-            : result.message;
-
         dispatch({
           type: PAYMENT_ACTIONS.FAILURE,
           payload: {
-            ...result,
-            message: failureMessage
+            message:
+              currentAttempt === 3
+                ? "Payment failed. Maximum 3 attempts reached."
+                : result.message,
+            currency
           }
         });
       }
-
     } catch (error) {
       clearTimeout(timeoutId);
 
-      if (controller.signal.aborted) {
+      if (timedOut || error.name === "AbortError") {
         dispatch({
           type: PAYMENT_ACTIONS.TIMEOUT,
           payload: {
             message:
               currentAttempt === 3
-                ? "Payment timed out. Maximum attempts reached."
-                : "Payment timed out. Please try again."
+                ? "Payment timed out. Maximum 3 attempts reached."
+                : "Payment timed out. Please try again.",
+            currency
           }
         });
       } else {
         dispatch({
           type: PAYMENT_ACTIONS.FAILURE,
           payload: {
-            message: "Network error. Please try again."
+            message: "Network error. Please try again.",
+            currency
           }
         });
       }
@@ -233,134 +250,122 @@ function App() {
     paymentState.status === "failed" ||
     paymentState.status === "timeout";
 
+  const currencySymbol = currency === "INR" ? "₹" : "$";
+
+  const maskedNumber = digits
+    ? "**** **** **** " + digits.slice(-4)
+    : "**** **** **** ****";
+
   return (
     <div className="container">
-
       <h1>PayFlow</h1>
-      <p>Secure Payment Demo</p>
+      <p className="subtitle">
+        Simple and secure payment simulation
+      </p>
 
-      {/* Live Card Preview */}
-      <div className="card-preview">
-
-        <div className="preview-top">
-          <span>PAYFLOW</span>
-          <strong>{cardBrand || "CARD"}</strong>
-        </div>
-
-        <h2>{maskedNumber}</h2>
-
-        <div className="preview-bottom">
-          <div>
-            <small>CARDHOLDER</small>
-            <p>{cardholder || "YOUR NAME"}</p>
-          </div>
-
-          <div>
-            <small>EXPIRES</small>
-            <p>{expiry || "MM/YY"}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Payment Form */}
       <div className="payment-box">
-
         <h2>Payment Details</h2>
 
         <form onSubmit={handleSubmit} noValidate>
-
-          <label htmlFor="cardholder">Cardholder Name</label>
+          <label>Cardholder Name</label>
           <input
-            id="cardholder"
             type="text"
             value={cardholder}
-            onChange={(e) => setCardholder(e.target.value)}
-            onBlur={() => setTouched({ ...touched, cardholder: true })}
-            placeholder="Enter your name"
+            placeholder="Enter cardholder name"
+            onChange={e => setCardholder(e.target.value)}
+            onBlur={() => handleBlur("cardholder")}
             aria-describedby="cardholder-error"
           />
-          <p className="error" id="cardholder-error">
+          <p id="cardholder-error" className="error">
             {showError("cardholder")}
           </p>
 
-          <label htmlFor="cardNumber">Card Number</label>
+          <label>Card Number</label>
           <input
-            id="cardNumber"
             type="text"
             value={cardNumber}
-            onChange={handleCardNumberChange}
-            onBlur={() => setTouched({ ...touched, cardNumber: true })}
             placeholder="1234 5678 9012 3456"
-            inputMode="numeric"
-            aria-describedby="cardNumber-error"
+            onChange={e =>
+              setCardNumber(formatCardNumber(e.target.value))
+            }
+            onBlur={() => handleBlur("cardNumber")}
+            aria-describedby="card-number-error"
           />
-          <p className="error" id="cardNumber-error">
+          <p id="card-number-error" className="error">
             {showError("cardNumber")}
           </p>
 
-          <label htmlFor="expiry">Expiry Date</label>
+          {cardType && <p>Card Type: {cardType}</p>}
+
+          <label>Expiry Date (MM/YY)</label>
           <input
-            id="expiry"
             type="text"
             value={expiry}
-            onChange={(e) => setExpiry(e.target.value)}
-            onBlur={() => setTouched({ ...touched, expiry: true })}
             placeholder="MM/YY"
+            maxLength="5"
+            onChange={e => {
+              let value = e.target.value
+                .replace(/\D/g, "")
+                .slice(0, 4);
+
+              if (value.length > 2) {
+                value =
+                  value.slice(0, 2) +
+                  "/" +
+                  value.slice(2);
+              }
+
+              setExpiry(value);
+            }}
+            onBlur={() => handleBlur("expiry")}
             aria-describedby="expiry-error"
           />
-          <p className="error" id="expiry-error">
+          <p id="expiry-error" className="error">
             {showError("expiry")}
           </p>
 
-          <label htmlFor="cvv">CVV</label>
+          <label>CVV</label>
           <input
-            id="cvv"
             type="password"
             value={cvv}
-            onChange={(e) =>
-              setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))
+            placeholder="CVV"
+            maxLength={isAmex ? 4 : 3}
+            onChange={e =>
+              setCvv(e.target.value.replace(/\D/g, ""))
             }
-            onBlur={() => setTouched({ ...touched, cvv: true })}
-            placeholder="Enter CVV"
-            inputMode="numeric"
+            onBlur={() => handleBlur("cvv")}
             aria-describedby="cvv-error"
           />
-          <p className="error" id="cvv-error">
+          <p id="cvv-error" className="error">
             {showError("cvv")}
           </p>
 
-          <label htmlFor="currency">Currency</label>
-          <select
-            id="currency"
-            value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
-          >
-            <option value="INR">INR - Indian Rupee (₹)</option>
-            <option value="USD">USD - US Dollar ($)</option>
-          </select>
+          <label>Amount</label>
 
-          <label htmlFor="amount">Amount</label>
-          <input
-            id="amount"
-            type="number"
-            min="0"
-            step="0.01"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            onBlur={() => setTouched({ ...touched, amount: true })}
-            placeholder="Enter amount"
-            aria-describedby="amount-error"
-          />
-          <p className="error" id="amount-error">
+          <div className="amount-row">
+            <select
+              value={currency}
+              onChange={e => setCurrency(e.target.value)}
+            >
+              <option value="INR">INR ₹</option>
+              <option value="USD">USD $</option>
+            </select>
+
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={amount}
+              placeholder="Enter amount"
+              onChange={e => setAmount(e.target.value)}
+              onBlur={() => handleBlur("amount")}
+              aria-describedby="amount-error"
+            />
+          </div>
+
+          <p id="amount-error" className="error">
             {showError("amount")}
           </p>
-
-          {/* Attempt information */}
-          {paymentState.attemptCount > 0 && (
-            <p className="attempt-info">
-              Attempt {paymentState.attemptCount} of 3
-            </p>
-          )}
 
           <button
             type="submit"
@@ -377,67 +382,76 @@ function App() {
                 ? "Retry Payment"
                 : "Pay Now"}
           </button>
-
-          {/* Payment Result */}
-          {paymentState.message && (
-            <div className="payment-result">
-
-              <h3>{paymentState.message}</h3>
-
-              <p>
-                Transaction ID: {paymentState.transactionId}
-              </p>
-
-              {paymentState.status === "timeout" && (
-                <p>
-                  The request was cancelled because it took too long.
-                </p>
-              )}
-
-              {retryLimitReached && canRetry && (
-                <p>
-                  You have used all 3 attempts. Please contact support.
-                </p>
-              )}
-
-            </div>
-          )}
-
         </form>
+
+        {/* Live Card Preview */}
+        <div className="card-preview">
+          <div className="preview-top">
+            <strong>{cardType || "BANK CARD"}</strong>
+            <span>PayFlow</span>
+          </div>
+
+          <h3>
+            {cardNumber || "**** **** **** ****"}
+          </h3>
+
+          <div className="preview-bottom">
+            <span>{cardholder || "CARDHOLDER NAME"}</span>
+            <span>{expiry || "MM/YY"}</span>
+          </div>
+        </div>
+
+        {/* Payment Summary */}
+        <div className="payment-summary">
+          <h3>Payment Summary</h3>
+
+          <p>Cardholder: {cardholder || "Not entered"}</p>
+          <p>Card: {maskedNumber}</p>
+
+          <p>
+            Total: {currencySymbol}
+            {Number(amount || 0).toFixed(2)}
+          </p>
+        </div>
+
+        {/* Payment Result */}
+        {paymentState.status !== "idle" && (
+          <div className="payment-result">
+            <h3>
+              {paymentState.status === "processing"
+                ? "Processing Payment..."
+                : paymentState.status === "success"
+                  ? "Payment Successful!"
+                  : paymentState.status === "timeout"
+                    ? "Payment Timeout"
+                    : "Payment Failed"}
+            </h3>
+
+            <p>{paymentState.message}</p>
+
+            <p>
+              Attempt {paymentState.attemptCount} of 3
+            </p>
+
+            <p>
+              Transaction ID: {paymentState.transactionId}
+            </p>
+
+            {retryLimitReached &&
+              paymentState.status !== "success" && (
+                <p>
+                  You have used all 3 attempts.
+                  Please contact support.
+                </p>
+              )}
+          </div>
+        )}
       </div>
 
-      {/* Live Payment Summary */}
-      <div className="payment-summary">
-
-        <h2>Payment Summary</h2>
-
-        <div className="summary-row">
-          <span>Cardholder</span>
-          <strong>{cardholder || "Your name"}</strong>
-        </div>
-
-        <div className="summary-row">
-          <span>Payment Method</span>
-          <strong>{cardBrand || "Not selected"}</strong>
-        </div>
-
-        <div className="summary-row">
-          <span>Card Number</span>
-          <strong>{maskedNumber}</strong>
-        </div>
-
-        <div className="summary-row">
-          <span>Currency</span>
-          <strong>{currency}</strong>
-        </div>
-
-        <div className="summary-total">
-          <span>Total Amount</span>
-          <strong>{currencySymbol}{displayAmount}</strong>
-        </div>
-
-      </div>
-
+      {/* Transaction History */}
+      <TransactionHistory
+        transactions={paymentState.history}
+      />
     </div>
   );
 }
