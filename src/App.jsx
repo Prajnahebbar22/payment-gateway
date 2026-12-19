@@ -1,15 +1,9 @@
 
-import { useState, useReducer, useEffect } from "react";
+import { useState } from "react";
 import "./App.css";
 
 import { processPayment } from "./services/mockGateway";
-
-import {
-  paymentReducer,
-  PAYMENT_ACTIONS,
-  loadPaymentState
-} from "./store/paymentStore";
-
+import { usePaymentStore } from "./store/paymentStore";
 import TransactionHistory from "./components/TransactionHistory";
 
 function App() {
@@ -23,23 +17,16 @@ function App() {
   const [touched, setTouched] = useState({});
   const [transactionId, setTransactionId] = useState(null);
 
-  const [paymentState, dispatch] = useReducer(
-    paymentReducer,
-    undefined,
-    loadPaymentState
-  );
-
-  // Save transaction history whenever it changes
-  useEffect(() => {
-    localStorage.setItem(
-      "paymentHistory",
-      JSON.stringify(paymentState.history)
-    );
-  }, [paymentState.history]);
+  const status = usePaymentStore(state => state.status);
+  const message = usePaymentStore(state => state.message);
+  const currentTransactionId = usePaymentStore(state => state.transactionId);
+  const attemptCount = usePaymentStore(state => state.attemptCount);
+  const history = usePaymentStore(state => state.history);
+  const startPayment = usePaymentStore(state => state.startPayment);
+  const finishPayment = usePaymentStore(state => state.finishPayment);
 
   const digits = cardNumber.replace(/\s/g, "");
 
-  // Detect card type
   const isAmex = /^(34|37)/.test(digits);
   const isVisa = /^4/.test(digits);
   const isMastercard = /^(5[1-5]|2[2-7])/.test(digits);
@@ -54,37 +41,22 @@ function App() {
     cardType = "Mastercard";
   }
 
-  // Format card number
   function formatCardNumber(value) {
     const numbers = value.replace(/\D/g, "").slice(0, 16);
     return numbers.replace(/(.{4})/g, "$1 ").trim();
   }
 
-  // Validate expiry date
   function isValidExpiry(value) {
-    if (!/^\d{2}\/\d{2}$/.test(value)) {
-      return false;
-    }
+    if (!/^\d{2}\/\d{2}$/.test(value)) return false;
 
     const [month, year] = value.split("/").map(Number);
 
-    if (month < 1 || month > 12) {
-      return false;
-    }
+    if (month < 1 || month > 12) return false;
 
-    const expiryDate = new Date(
-      2000 + year,
-      month,
-      0,
-      23,
-      59,
-      59
-    );
-
+    const expiryDate = new Date(2000 + year, month, 0, 23, 59, 59);
     return expiryDate >= new Date();
   }
 
-  // Field validation
   const errors = {
     cardholder:
       cardholder.trim().length < 3
@@ -101,15 +73,13 @@ function App() {
           ? "Unsupported card type"
           : "",
 
-    expiry:
-      !isValidExpiry(expiry)
-        ? "Enter a valid future expiry date (MM/YY)"
-        : "",
+    expiry: !isValidExpiry(expiry)
+      ? "Enter a valid future expiry date (MM/YY)"
+      : "",
 
-    cvv:
-      !new RegExp(`^\\d{${isAmex ? 4 : 3}}$`).test(cvv)
-        ? `CVV must contain ${isAmex ? 4 : 3} digits`
-        : "",
+    cvv: !new RegExp(`^\\d{${isAmex ? 4 : 3}}$`).test(cvv)
+      ? `CVV must contain ${isAmex ? 4 : 3} digits`
+      : "",
 
     amount:
       !amount || Number(amount) <= 0
@@ -117,9 +87,7 @@ function App() {
         : ""
   };
 
-  const isFormValid = Object.values(errors).every(
-    error => !error
-  );
+  const isFormValid = Object.values(errors).every(error => !error);
 
   function showError(field) {
     return touched[field] && errors[field];
@@ -132,7 +100,6 @@ function App() {
     }));
   }
 
-  // Submit payment
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -144,43 +111,34 @@ function App() {
       amount: true
     });
 
-    if (!isFormValid) {
-      return;
-    }
+    if (!isFormValid) return;
 
     if (
-      paymentState.status === "processing" ||
-      paymentState.status === "success" ||
-      paymentState.attemptCount >= 3
+      status === "processing" ||
+      status === "success" ||
+      attemptCount >= 3
     ) {
       return;
     }
 
-    // Reuse the same ID when retrying
-    const currentTransactionId =
-      transactionId || crypto.randomUUID();
+    const id = transactionId || crypto.randomUUID();
 
     if (!transactionId) {
-      setTransactionId(currentTransactionId);
+      setTransactionId(id);
     }
 
-    const currentAttempt = paymentState.attemptCount + 1;
+    const currentAttempt = attemptCount + 1;
 
-    dispatch({
-      type: PAYMENT_ACTIONS.START,
-      payload: {
-        transactionId: currentTransactionId,
-        amount,
-        currency,
-        attemptCount: currentAttempt
-      }
+    startPayment({
+      transactionId: id,
+      amount,
+      currency,
+      attemptCount: currentAttempt
     });
 
     const controller = new AbortController();
-
     let timedOut = false;
 
-    // Cancel request after 6 seconds
     const timeoutId = setTimeout(() => {
       timedOut = true;
       controller.abort();
@@ -191,7 +149,7 @@ function App() {
         {
           amount,
           cardNumber: digits,
-          transactionId: currentTransactionId
+          transactionId: id
         },
         controller.signal
       );
@@ -199,56 +157,40 @@ function App() {
       clearTimeout(timeoutId);
 
       if (result.success) {
-        dispatch({
-          type: PAYMENT_ACTIONS.SUCCESS,
-          payload: {
-            message: result.message,
-            currency
-          }
-        });
+        finishPayment("success", result.message, currency);
       } else {
-        dispatch({
-          type: PAYMENT_ACTIONS.FAILURE,
-          payload: {
-            message:
-              currentAttempt === 3
-                ? "Payment failed. Maximum 3 attempts reached."
-                : result.message,
-            currency
-          }
-        });
+        finishPayment(
+          "failed",
+          currentAttempt === 3
+            ? "Payment failed. Maximum 3 attempts reached."
+            : result.message,
+          currency
+        );
       }
     } catch (error) {
       clearTimeout(timeoutId);
 
       if (timedOut || error.name === "AbortError") {
-        dispatch({
-          type: PAYMENT_ACTIONS.TIMEOUT,
-          payload: {
-            message:
-              currentAttempt === 3
-                ? "Payment timed out. Maximum 3 attempts reached."
-                : "Payment timed out. Please try again.",
-            currency
-          }
-        });
+        finishPayment(
+          "timeout",
+          currentAttempt === 3
+            ? "Payment timed out. Maximum 3 attempts reached."
+            : "Payment timed out. Please try again.",
+          currency
+        );
       } else {
-        dispatch({
-          type: PAYMENT_ACTIONS.FAILURE,
-          payload: {
-            message: "Network error. Please try again.",
-            currency
-          }
-        });
+        finishPayment(
+          "failed",
+          "Network error. Please try again.",
+          currency
+        );
       }
     }
   }
 
-  const retryLimitReached = paymentState.attemptCount >= 3;
+  const retryLimitReached = attemptCount >= 3;
 
-  const canRetry =
-    paymentState.status === "failed" ||
-    paymentState.status === "timeout";
+  const canRetry = status === "failed" || status === "timeout";
 
   const currencySymbol = currency === "INR" ? "₹" : "$";
 
@@ -285,9 +227,7 @@ function App() {
             type="text"
             value={cardNumber}
             placeholder="1234 5678 9012 3456"
-            onChange={e =>
-              setCardNumber(formatCardNumber(e.target.value))
-            }
+            onChange={e => setCardNumber(formatCardNumber(e.target.value))}
             onBlur={() => handleBlur("cardNumber")}
             aria-describedby="card-number-error"
           />
@@ -304,15 +244,10 @@ function App() {
             placeholder="MM/YY"
             maxLength="5"
             onChange={e => {
-              let value = e.target.value
-                .replace(/\D/g, "")
-                .slice(0, 4);
+              let value = e.target.value.replace(/\D/g, "").slice(0, 4);
 
               if (value.length > 2) {
-                value =
-                  value.slice(0, 2) +
-                  "/" +
-                  value.slice(2);
+                value = value.slice(0, 2) + "/" + value.slice(2);
               }
 
               setExpiry(value);
@@ -330,9 +265,7 @@ function App() {
             value={cvv}
             placeholder="CVV"
             maxLength={isAmex ? 4 : 3}
-            onChange={e =>
-              setCvv(e.target.value.replace(/\D/g, ""))
-            }
+            onChange={e => setCvv(e.target.value.replace(/\D/g, ""))}
             onBlur={() => handleBlur("cvv")}
             aria-describedby="cvv-error"
           />
@@ -371,12 +304,12 @@ function App() {
             type="submit"
             disabled={
               !isFormValid ||
-              paymentState.status === "processing" ||
-              paymentState.status === "success" ||
+              status === "processing" ||
+              status === "success" ||
               retryLimitReached
             }
           >
-            {paymentState.status === "processing"
+            {status === "processing"
               ? "Processing..."
               : canRetry && !retryLimitReached
                 ? "Retry Payment"
@@ -384,16 +317,13 @@ function App() {
           </button>
         </form>
 
-        {/* Live Card Preview */}
         <div className="card-preview">
           <div className="preview-top">
             <strong>{cardType || "BANK CARD"}</strong>
             <span>PayFlow</span>
           </div>
 
-          <h3>
-            {cardNumber || "**** **** **** ****"}
-          </h3>
+          <h3>{cardNumber || "**** **** **** ****"}</h3>
 
           <div className="preview-bottom">
             <span>{cardholder || "CARDHOLDER NAME"}</span>
@@ -401,57 +331,42 @@ function App() {
           </div>
         </div>
 
-        {/* Payment Summary */}
         <div className="payment-summary">
           <h3>Payment Summary</h3>
-
           <p>Cardholder: {cardholder || "Not entered"}</p>
           <p>Card: {maskedNumber}</p>
-
           <p>
             Total: {currencySymbol}
             {Number(amount || 0).toFixed(2)}
           </p>
         </div>
 
-        {/* Payment Result */}
-        {paymentState.status !== "idle" && (
+        {status !== "idle" && (
           <div className="payment-result">
             <h3>
-              {paymentState.status === "processing"
+              {status === "processing"
                 ? "Processing Payment..."
-                : paymentState.status === "success"
+                : status === "success"
                   ? "Payment Successful!"
-                  : paymentState.status === "timeout"
+                  : status === "timeout"
                     ? "Payment Timeout"
                     : "Payment Failed"}
             </h3>
 
-            <p>{paymentState.message}</p>
+            <p>{message}</p>
+            <p>Attempt {attemptCount} of 3</p>
+            <p>Transaction ID: {currentTransactionId}</p>
 
-            <p>
-              Attempt {paymentState.attemptCount} of 3
-            </p>
-
-            <p>
-              Transaction ID: {paymentState.transactionId}
-            </p>
-
-            {retryLimitReached &&
-              paymentState.status !== "success" && (
-                <p>
-                  You have used all 3 attempts.
-                  Please contact support.
-                </p>
-              )}
+            {retryLimitReached && status !== "success" && (
+              <p>
+                You have used all 3 attempts. Please contact support.
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {/* Transaction History */}
-      <TransactionHistory
-        transactions={paymentState.history}
-      />
+      <TransactionHistory transactions={history} />
     </div>
   );
 }
