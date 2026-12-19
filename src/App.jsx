@@ -3,25 +3,35 @@ import { useState } from 'react';
 import './App.css';
 
 function App() {
-  // Store the five input values
   const [cardholder, setCardholder] = useState("");
   const [cardNumber, setCardNumber] = useState("");
   const [expiry, setExpiry] = useState("");
   const [cvv, setCvv] = useState("");
   const [amount, setAmount] = useState("");
-
-  // Remember which fields the user has interacted with
+  const [currency, setCurrency] = useState("INR");
   const [touched, setTouched] = useState({});
 
-  // Remove spaces from the card number
+  // Remove spaces and keep only numbers
   const digits = cardNumber.replace(/\D/g, "");
 
-  // Identify the card brand
+  // Detect card brand
   const isAmex = /^(34|37)/.test(digits);
   const isVisa = /^4/.test(digits);
   const isMastercard = /^(5[1-5]|2[2-7])/.test(digits);
 
-  // Check whether the expiry date is in the future
+  let cardBrand = "";
+  if (isVisa) cardBrand = "VISA";
+  else if (isMastercard) cardBrand = "MASTERCARD";
+  else if (isAmex) cardBrand = "AMEX";
+
+  // Automatically add a space after every 4 digits
+  function handleCardNumberChange(event) {
+    const numbers = event.target.value.replace(/\D/g, "").slice(0, 16);
+    const formatted = numbers.replace(/(\d{4})(?=\d)/g, "$1 ");
+    setCardNumber(formatted);
+  }
+
+  // Check expiry date
   function isFutureExpiry(value) {
     if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(value)) {
       return false;
@@ -38,16 +48,15 @@ function App() {
     );
   }
 
-  // Check all five fields
+  // Validate every field
   const errors = {
     cardholder:
       cardholder.trim().length < 2
         ? "Please enter your name."
-
         : "",
 
     cardNumber:
-      !isVisa && !isMastercard && !isAmex
+      !cardBrand
         ? "Enter a supported Visa, Mastercard or Amex number."
         : isAmex && digits.length !== 15
           ? "Amex cards must have 15 digits."
@@ -67,36 +76,63 @@ function App() {
         : "",
 
     amount:
-      !Number.isFinite(Number(amount)) ||
       amount.trim() === "" ||
+      !Number.isFinite(Number(amount)) ||
       Number(amount) <= 0
         ? "Amount must be greater than zero."
         : ""
   };
 
-  // Check if every field is valid
   const isFormValid = Object.values(errors).every(
     (error) => error === ""
   );
 
-  // Handle form submission
+  function showError(field) {
+    return touched[field] ? errors[field] : "";
+  }
+
   function handleSubmit(event) {
     event.preventDefault();
 
     if (isFormValid) {
-      alert("All fields are valid! Ready for the next payment feature.");
+      alert("Your form is valid! Next, we'll connect the mock payment gateway.");
     }
   }
 
-  // Show an error when a field has been touched
-  function showError(field) {
-    return touched[field] && errors[field];
-  }
+  // Mask the card number in the preview
+  const maskedNumber =
+    digits.length === 0
+      ? "•••• •••• •••• ••••"
+      : (
+          "•".repeat(Math.max(0, digits.length - 4)) +
+          digits.slice(-4)
+        ).replace(/(.{4})/g, "$1 ").trim();
 
   return (
     <div className="container">
       <h1>PayFlow</h1>
-      <p>Welcome to our Payment Gateway</p>
+      <p>Secure Payment Demo</p>
+
+      {/* Live card preview */}
+      <div className="card-preview">
+        <div className="preview-top">
+          <span>PAYFLOW</span>
+          <strong>{cardBrand || "CARD"}</strong>
+        </div>
+
+        <h2>{maskedNumber}</h2>
+
+        <div className="preview-bottom">
+          <div>
+            <small>CARDHOLDER</small>
+            <p>{cardholder || "YOUR NAME"}</p>
+          </div>
+          <div>
+            <small>EXPIRES</small>
+            <p>{expiry || "MM/YY"}</p>
+          </div>
+        </div>
+      </div>
 
       <div className="payment-box">
         <h2>Payment Details</h2>
@@ -105,73 +141,75 @@ function App() {
           <label htmlFor="cardholder">Cardholder Name</label>
           <input
             id="cardholder"
-            type="text"
-            placeholder="Enter your full name"
             value={cardholder}
-            onChange={(event) => setCardholder(event.target.value)}
+            onChange={(e) => setCardholder(e.target.value)}
             onBlur={() => setTouched({...touched, cardholder: true})}
+            placeholder="Enter your name"
             aria-describedby="cardholder-error"
           />
-          <p className="error" id="cardholder-error">
-            {showError("cardholder")}
-          </p>
+          <p className="error" id="cardholder-error">{showError("cardholder")}</p>
 
           <label htmlFor="cardNumber">Card Number</label>
           <input
             id="cardNumber"
-            type="text"
-            inputMode="numeric"
-            placeholder="1234 5678 9012 3456"
             value={cardNumber}
-            onChange={(event) => setCardNumber(event.target.value)}
+            onChange={handleCardNumberChange}
             onBlur={() => setTouched({...touched, cardNumber: true})}
+            placeholder="1234 5678 9012 3456"
+            inputMode="numeric"
             aria-describedby="cardNumber-error"
           />
-          <p className="error" id="cardNumber-error">
-            {showError("cardNumber")}
-          </p>
+          <p className="error" id="cardNumber-error">{showError("cardNumber")}</p>
 
           <label htmlFor="expiry">Expiry Date</label>
           <input
             id="expiry"
-            type="text"
-            placeholder="MM/YY"
             value={expiry}
-            onChange={(event) => setExpiry(event.target.value)}
+            onChange={(e) => setExpiry(e.target.value)}
             onBlur={() => setTouched({...touched, expiry: true})}
+            placeholder="MM/YY"
             aria-describedby="expiry-error"
           />
-          <p className="error" id="expiry-error">
-            {showError("expiry")}
-          </p>
+          <p className="error" id="expiry-error">{showError("expiry")}</p>
 
           <label htmlFor="cvv">CVV</label>
           <input
             id="cvv"
             type="password"
-            inputMode="numeric"
-            placeholder="Enter CVV"
             value={cvv}
-            onChange={(event) => setCvv(event.target.value)}
+            onChange={(e) => setCvv(e.target.value.replace(/\D/g, "").slice(0, 4))}
             onBlur={() => setTouched({...touched, cvv: true})}
+            placeholder="Enter CVV"
+            inputMode="numeric"
             aria-describedby="cvv-error"
           />
-          <p className="error" id="cvv-error">
-            {showError("cvv")}
-          </p>
+          <p className="error" id="cvv-error">{showError("cvv")}</p>
+
+          <label htmlFor="currency">Currency</label>
+          <select
+            id="currency"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+          >
+            <option value="INR">INR - Indian Rupee (₹)</option>
+            <option value="USD">USD - US Dollar ($)</option>
+          </select>
 
           <label htmlFor="amount">Amount</label>
           <input
             id="amount"
             type="number"
-            placeholder="Enter amount"
+            min="0"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(e) => setAmount(e.target.value)}
             onBlur={() => setTouched({...touched, amount: true})}
+            placeholder="Enter amount"
             aria-describedby="amount-error"
           />
-          <p className="error" id="amount-error">
-            {showError("amount")}
+          <p className="error" id="amount-error">{showError("amount")}</p>
+
+          <p className="amount-preview">
+            Amount: {currency === "INR" ? "₹" : "$"}{amount || "0"}
           </p>
 
           <button type="submit" disabled={!isFormValid}>
