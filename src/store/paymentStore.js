@@ -71,10 +71,16 @@ export const usePaymentStore = create((set, get) => ({
 
     saveHistory(history);
 
+    set({ status, message, history });
+  },
+
+  resetPayment: () => {
     set({
-      status,
-      message,
-      history
+      status: "idle",
+      message: "",
+      transactionId: null,
+      amount: null,
+      attemptCount: 0
     });
   }
 }));

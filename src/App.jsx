@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import "./App.css";
 
 import { processPayment } from "./services/mockGateway";
@@ -16,16 +16,71 @@ function App() {
 
   const [touched, setTouched] = useState({});
   const [transactionId, setTransactionId] = useState(null);
+  const [lastPaymentDetails, setLastPaymentDetails] = useState(null);
+
+  const cardInputRef = useRef(null);
+  const pendingCursorPosition = useRef(null);
 
   const status = usePaymentStore(state => state.status);
   const message = usePaymentStore(state => state.message);
   const currentTransactionId = usePaymentStore(state => state.transactionId);
   const attemptCount = usePaymentStore(state => state.attemptCount);
   const history = usePaymentStore(state => state.history);
+
   const startPayment = usePaymentStore(state => state.startPayment);
   const finishPayment = usePaymentStore(state => state.finishPayment);
+  const resetPayment = usePaymentStore(state => state.resetPayment);
 
-  const digits = cardNumber.replace(/\s/g, "");
+  // Format card number with spaces after every 4 digits.
+  function formatCardNumber(value) {
+    const digits = value.replace(/\D/g, "").slice(0, 16);
+    return digits.replace(/(.{4})/g, "$1 ").trim();
+  }
+
+  // Keep the cursor at the correct position after formatting.
+  useLayoutEffect(() => {
+    if (pendingCursorPosition.current !== null && cardInputRef.current) {
+      cardInputRef.current.setSelectionRange(
+        pendingCursorPosition.current,
+        pendingCursorPosition.current
+      );
+
+      pendingCursorPosition.current = null;
+    }
+  }, [cardNumber]);
+
+  function handleCardNumberChange(event) {
+    const input = event.target;
+    const rawValue = input.value;
+    const cursorPosition = input.selectionStart ?? rawValue.length;
+
+    // Count how many actual digits are before the cursor.
+    const digitsBeforeCursor = rawValue
+      .slice(0, cursorPosition)
+      .replace(/\D/g, "").length;
+
+    const formattedValue = formatCardNumber(rawValue);
+
+    // Find the correct cursor position in the formatted value.
+    let newCursorPosition = 0;
+    let digitCount = 0;
+
+    while (
+      newCursorPosition < formattedValue.length &&
+      digitCount < digitsBeforeCursor
+    ) {
+      if (/\d/.test(formattedValue[newCursorPosition])) {
+        digitCount++;
+      }
+
+      newCursorPosition++;
+    }
+
+    pendingCursorPosition.current = newCursorPosition;
+    setCardNumber(formattedValue);
+  }
+
+  const digits = cardNumber.replace(/\D/g, "");
 
   const isAmex = /^(34|37)/.test(digits);
   const isVisa = /^4/.test(digits);
@@ -41,11 +96,6 @@ function App() {
     cardType = "Mastercard";
   }
 
-  function formatCardNumber(value) {
-    const numbers = value.replace(/\D/g, "").slice(0, 16);
-    return numbers.replace(/(.{4})/g, "$1 ").trim();
-  }
-
   function isValidExpiry(value) {
     if (!/^\d{2}\/\d{2}$/.test(value)) return false;
 
@@ -53,7 +103,15 @@ function App() {
 
     if (month < 1 || month > 12) return false;
 
-    const expiryDate = new Date(2000 + year, month, 0, 23, 59, 59);
+    const expiryDate = new Date(
+      2000 + year,
+      month,
+      0,
+      23,
+      59,
+      59
+    );
+
     return expiryDate >= new Date();
   }
 
@@ -100,6 +158,17 @@ function App() {
     }));
   }
 
+  function getPaymentFingerprint() {
+    return JSON.stringify({
+      cardholder: cardholder.trim(),
+      cardNumber: digits,
+      expiry,
+      cvv,
+      amount: Number(amount),
+      currency
+    });
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -113,21 +182,25 @@ function App() {
 
     if (!isFormValid) return;
 
-    if (
-      status === "processing" ||
-      status === "success" ||
-      attemptCount >= 3
-    ) {
-      return;
-    }
+    if (status === "processing" || status === "success") return;
 
-    const id = transactionId || crypto.randomUUID();
+    const currentDetails = getPaymentFingerprint();
 
-    if (!transactionId) {
-      setTransactionId(id);
-    }
+    const isRetry =
+      (status === "failed" || status === "timeout") &&
+      transactionId &&
+      lastPaymentDetails === currentDetails;
 
-    const currentAttempt = attemptCount + 1;
+    const id = isRetry
+      ? transactionId
+      : crypto.randomUUID();
+
+    const currentAttempt = isRetry ? attemptCount + 1 : 1;
+
+    if (currentAttempt > 3) return;
+
+    setTransactionId(id);
+    setLastPaymentDetails(currentDetails);
 
     startPayment({
       transactionId: id,
@@ -198,9 +271,25 @@ function App() {
     ? "**** **** **** " + digits.slice(-4)
     : "**** **** **** ****";
 
+  function handleNewPayment() {
+    resetPayment();
+
+    setTransactionId(null);
+    setLastPaymentDetails(null);
+
+    setCardholder("");
+    setCardNumber("");
+    setExpiry("");
+    setCvv("");
+    setAmount("");
+    setCurrency("INR");
+    setTouched({});
+  }
+
   return (
     <div className="container">
       <h1>PayFlow</h1>
+
       <p className="subtitle">
         Simple and secure payment simulation
       </p>
@@ -218,19 +307,23 @@ function App() {
             onBlur={() => handleBlur("cardholder")}
             aria-describedby="cardholder-error"
           />
+
           <p id="cardholder-error" className="error">
             {showError("cardholder")}
           </p>
 
           <label>Card Number</label>
           <input
+            ref={cardInputRef}
             type="text"
+            inputMode="numeric"
             value={cardNumber}
             placeholder="1234 5678 9012 3456"
-            onChange={e => setCardNumber(formatCardNumber(e.target.value))}
+            onChange={handleCardNumberChange}
             onBlur={() => handleBlur("cardNumber")}
             aria-describedby="card-number-error"
           />
+
           <p id="card-number-error" className="error">
             {showError("cardNumber")}
           </p>
@@ -255,6 +348,7 @@ function App() {
             onBlur={() => handleBlur("expiry")}
             aria-describedby="expiry-error"
           />
+
           <p id="expiry-error" className="error">
             {showError("expiry")}
           </p>
@@ -269,6 +363,7 @@ function App() {
             onBlur={() => handleBlur("cvv")}
             aria-describedby="cvv-error"
           />
+
           <p id="cvv-error" className="error">
             {showError("cvv")}
           </p>
@@ -312,7 +407,7 @@ function App() {
             {status === "processing"
               ? "Processing..."
               : canRetry && !retryLimitReached
-                ? "Retry Payment"
+                ? "Retry / Pay with New Details"
                 : "Pay Now"}
           </button>
         </form>
@@ -359,10 +454,16 @@ function App() {
 
             {retryLimitReached && status !== "success" && (
               <p>
-                You have used all 3 attempts. Please contact support.
+                You have used all 3 attempts. Please start a new payment.
               </p>
             )}
           </div>
+        )}
+
+        {status !== "idle" && status !== "processing" && (
+          <button type="button" onClick={handleNewPayment}>
+            Start New Payment
+          </button>
         )}
       </div>
 
