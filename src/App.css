@@ -19,21 +19,23 @@ body {
   font-size: 36px;
 }
 
-.container p {
+.container > p {
   color: #666;
 }
 
-.payment-box {
+.payment-box,
+.payment-summary {
   background: white;
   max-width: 450px;
   margin: 30px auto;
   padding: 30px;
   border-radius: 15px;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
   text-align: left;
 }
 
-.payment-box h2 {
+.payment-box h2,
+.payment-summary h2 {
   text-align: center;
   color: #243b6b;
 }
@@ -45,12 +47,20 @@ body {
   font-weight: bold;
 }
 
-.payment-box input {
+.payment-box input,
+.payment-box select {
   width: 100%;
   padding: 12px;
   border: 1px solid #ccc;
   border-radius: 7px;
   font-size: 15px;
+  background: white;
+}
+
+.payment-box input:focus,
+.payment-box select:focus {
+  outline: 2px solid #365795;
+  border-color: #365795;
 }
 
 .payment-box button {
@@ -68,22 +78,18 @@ body {
 .payment-box button:hover {
   background: #365795;
 }
-.error {
-  color: #dc2626;
-  font-size: 13px;
-  margin: 5px 0 0;
-  min-height: 16px;
-}
-
-.payment-box input:focus {
-  outline: 2px solid #365795;
-  border-color: #365795;
-}
 
 .payment-box button:disabled {
   background: #999;
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+.error {
+  color: #dc2626;
+  font-size: 13px;
+  margin: 5px 0 0;
+  min-height: 16px;
 }
 
 .card-preview {
@@ -129,19 +135,50 @@ body {
   overflow-wrap: anywhere;
 }
 
-.payment-box select {
-  width: 100%;
-  padding: 12px;
-  border: 1px solid #ccc;
-  border-radius: 7px;
-  font-size: 15px;
-  background: white;
+/* Live Payment Summary */
+
+.payment-summary {
+  border-top: 5px solid #5276b8;
 }
 
-.amount-preview {
-  font-weight: bold;
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e5e7eb;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.summary-row strong {
   color: #243b6b;
-  margin-top: 18px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.summary-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 2px solid #243b6b;
+  color: #243b6b;
+  font-size: 17px;
+  font-weight: bold;
+}
+
+.summary-total strong {
+  font-size: 22px;
+}
+
+.payment-result {
+  margin-top: 20px;
+  padding: 12px;
+  background: #f1f5f9;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {
@@ -150,11 +187,16 @@ body {
   }
 
   .card-preview,
-  .payment-box {
+  .payment-box,
+  .payment-summary {
     padding: 20px;
   }
 
   .card-preview h2 {
     font-size: 18px;
+  }
+
+  .summary-row {
+    font-size: 13px;
   }
 }
