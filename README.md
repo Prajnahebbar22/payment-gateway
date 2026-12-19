@@ -1,16 +1,104 @@
-# React + Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+# PayFlow – React Payment Gateway
 
-Currently, two official plugins are available:
+A frontend payment gateway simulation built using React and Vite.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+This project demonstrates payment form validation, card detection, payment processing, retry handling, and transaction history.
 
-## React Compiler
+## Features
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- Payment form with cardholder name, card number, expiry, CVV and amount.
+- Real-time form validation.
+- Automatic card number formatting.
+- Visa, Mastercard and American Express detection.
+- Live card preview.
+- INR and USD currency selection.
+- Mock payment gateway with randomized outcomes.
+- Payment states: Idle, Processing, Success, Failed and Timeout.
+- AbortController-based timeout handling.
+- Retry mechanism with a maximum of 3 attempts per transaction.
+- Unique transaction IDs using crypto.randomUUID().
+- Transaction history stored in localStorage.
+- Zustand for global payment state management.
+- Responsive user interface.
 
-## Expanding the ESLint configuration
+## Tech Stack
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- React
+- JavaScript
+- Vite
+- Zustand
+- HTML
+- CSS
+- Browser localStorage
+
+## Project Setup
+
+### Prerequisites
+
+- Node.js
+- npm
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone YOUR_GITHUB_REPOSITORY_URL
+```
+
+Navigate into the project:
+
+```bash
+cd payment-gateway
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the development server:
+
+```bash
+npm run dev
+```
+
+Open the local URL shown in the terminal.
+
+## Payment Simulation
+
+This application does not connect to a real payment provider.
+
+It uses a mock gateway service to simulate:
+
+- Successful payments
+- Failed payments
+- Delayed responses and timeouts
+
+No real money is transferred.
+
+## State Management
+
+Zustand manages the global payment lifecycle, transaction history, transaction ID and attempt count.
+
+React useState manages local form inputs.
+
+## Data Persistence
+
+Transaction history is stored in browser localStorage and remains available after refreshing the page.
+
+Card numbers and CVV values are not stored in transaction history.
+
+## Assumptions and Limitations
+
+- Payments are simulated on the frontend.
+- No real banking or payment API is connected.
+- Transaction history is stored locally in the browser.
+- Frontend transaction IDs support retry identification in this demo; they do not provide server-side payment idempotency.
+- This project is intended for demonstration and learning purposes only.
+
+## Author
+
+Prajna Hebbar
