@@ -11,7 +11,6 @@ import {
 } from './store/paymentStore';
 
 function App() {
-
   // Form states
   const [cardholder, setCardholder] = useState("");
   const [cardNumber, setCardNumber] = useState("");
@@ -21,6 +20,7 @@ function App() {
   const [currency, setCurrency] = useState("INR");
 
   const [touched, setTouched] = useState({});
+  const [transactionId, setTransactionId] = useState(null);
 
   // Payment lifecycle state
   const [paymentState, dispatch] = useReducer(
@@ -50,7 +50,7 @@ function App() {
     setCardNumber(numbers.replace(/(\d{4})(?=\d)/g, "$1 "));
   }
 
-  // Validate expiry
+  // Validate expiry date
   function isFutureExpiry(value) {
     if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(value)) {
       return false;
@@ -67,7 +67,7 @@ function App() {
     );
   }
 
-  // Validate fields
+  // Validate form fields
   const errors = {
     cardholder:
       cardholder.trim().length < 2
@@ -119,7 +119,7 @@ function App() {
           digits.slice(-4)
         ).replace(/(.{4})/g, "$1 ").trim();
 
-  // Live payment summary values
+  // Payment summary values
   const displayAmount = Number(amount || 0).toFixed(2);
   const currencySymbol = currency === "INR" ? "₹" : "$";
 
@@ -137,13 +137,40 @@ function App() {
 
     if (!isFormValid) return;
 
-    dispatch({ type: PAYMENT_ACTIONS.START });
+    // Create one ID for this transaction.
+    // Future retries will reuse this same ID.
+    const currentTransactionId =
+      transactionId || crypto.randomUUID();
+
+    setTransactionId(currentTransactionId);
+
+    dispatch({
+      type: PAYMENT_ACTIONS.START,
+      payload: {
+        transactionId: currentTransactionId,
+        amount: Number(amount)
+      }
+    });
+
+    // Create a controller to cancel a slow request
+    const controller = new AbortController();
+
+    // Cancel after 6 seconds
+    const timeoutId = setTimeout(() => {
+      controller.abort();
+    }, 6000);
 
     try {
-      const result = await processPayment({
-        amount,
-        cardNumber
-      });
+      const result = await processPayment(
+        {
+          amount,
+          cardNumber,
+          transactionId: currentTransactionId
+        },
+        controller.signal
+      );
+
+      clearTimeout(timeoutId);
 
       if (result.success) {
         dispatch({
@@ -157,13 +184,21 @@ function App() {
         });
       }
 
-    } catch {
-      dispatch({
-        type: PAYMENT_ACTIONS.FAILURE,
-        payload: {
-          message: "Something went wrong. Please try again."
-        }
-      });
+    } catch (error) {
+      clearTimeout(timeoutId);
+
+      if (controller.signal.aborted) {
+        dispatch({
+          type: PAYMENT_ACTIONS.TIMEOUT
+        });
+      } else {
+        dispatch({
+          type: PAYMENT_ACTIONS.FAILURE,
+          payload: {
+            message: "Network error. Please try again."
+          }
+        });
+      }
     }
   }
 
@@ -184,7 +219,6 @@ function App() {
         <h2>{maskedNumber}</h2>
 
         <div className="preview-bottom">
-
           <div>
             <small>CARDHOLDER</small>
             <p>{cardholder || "YOUR NAME"}</p>
@@ -194,7 +228,6 @@ function App() {
             <small>EXPIRES</small>
             <p>{expiry || "MM/YY"}</p>
           </div>
-
         </div>
       </div>
 
@@ -213,8 +246,11 @@ function App() {
             onChange={(e) => setCardholder(e.target.value)}
             onBlur={() => setTouched({ ...touched, cardholder: true })}
             placeholder="Enter your name"
+            aria-describedby="cardholder-error"
           />
-          <p className="error">{showError("cardholder")}</p>
+          <p className="error" id="cardholder-error">
+            {showError("cardholder")}
+          </p>
 
           <label htmlFor="cardNumber">Card Number</label>
           <input
@@ -225,8 +261,11 @@ function App() {
             onBlur={() => setTouched({ ...touched, cardNumber: true })}
             placeholder="1234 5678 9012 3456"
             inputMode="numeric"
+            aria-describedby="cardNumber-error"
           />
-          <p className="error">{showError("cardNumber")}</p>
+          <p className="error" id="cardNumber-error">
+            {showError("cardNumber")}
+          </p>
 
           <label htmlFor="expiry">Expiry Date</label>
           <input
@@ -236,8 +275,11 @@ function App() {
             onChange={(e) => setExpiry(e.target.value)}
             onBlur={() => setTouched({ ...touched, expiry: true })}
             placeholder="MM/YY"
+            aria-describedby="expiry-error"
           />
-          <p className="error">{showError("expiry")}</p>
+          <p className="error" id="expiry-error">
+            {showError("expiry")}
+          </p>
 
           <label htmlFor="cvv">CVV</label>
           <input
@@ -250,8 +292,11 @@ function App() {
             onBlur={() => setTouched({ ...touched, cvv: true })}
             placeholder="Enter CVV"
             inputMode="numeric"
+            aria-describedby="cvv-error"
           />
-          <p className="error">{showError("cvv")}</p>
+          <p className="error" id="cvv-error">
+            {showError("cvv")}
+          </p>
 
           <label htmlFor="currency">Currency</label>
           <select
@@ -273,8 +318,11 @@ function App() {
             onChange={(e) => setAmount(e.target.value)}
             onBlur={() => setTouched({ ...touched, amount: true })}
             placeholder="Enter amount"
+            aria-describedby="amount-error"
           />
-          <p className="error">{showError("amount")}</p>
+          <p className="error" id="amount-error">
+            {showError("amount")}
+          </p>
 
           <button
             type="submit"
@@ -288,14 +336,17 @@ function App() {
               : "Pay Now"}
           </button>
 
+          {/* Payment Result */}
           {paymentState.message && (
             <div className="payment-result">
               <h3>{paymentState.message}</h3>
 
-              {paymentState.status === "success" && (
-                <p>
-                  Transaction ID: {paymentState.transactionId}
-                </p>
+              <p>
+                Transaction ID: {paymentState.transactionId}
+              </p>
+
+              {paymentState.status === "timeout" && (
+                <p>Your request was cancelled because it took too long.</p>
               )}
             </div>
           )}
@@ -303,7 +354,7 @@ function App() {
         </form>
       </div>
 
-      {/* NEW: Live Payment Summary */}
+      {/* Live Payment Summary */}
       <div className="payment-summary">
 
         <h2>Payment Summary</h2>

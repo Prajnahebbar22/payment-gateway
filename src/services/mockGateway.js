@@ -1,36 +1,68 @@
-// Simulates payment processing
 
-export const processPayment = async ({ amount, cardNumber }) => {
+function wait(milliseconds, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      const error = new Error("Request aborted");
+      error.name = "AbortError";
+      reject(error);
+      return;
+    }
 
-  // Simulate a network delay of 1.5 seconds
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+    const timer = setTimeout(resolve, milliseconds);
 
-  const numericAmount = Number(amount);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
 
-  // Check amount
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        const error = new Error("Request aborted");
+        error.name = "AbortError";
+        reject(error);
+      },
+      { once: true }
+    );
+  });
+}
+
+export async function processPayment(
+  { amount, cardNumber, transactionId },
+  signal
+) {
+  // Randomly choose the gateway outcome
+  const random = Math.random();
+
+  if (random < 0.60) {
+    // 60% chance of success
+    await wait(2000, signal);
+
     return {
-      success: false,
-      message: "Invalid payment amount"
+      success: true,
+      message: "Payment successful!",
+      transactionId,
+      amount: Number(amount)
     };
   }
 
-  // Remove spaces from card number
-  const cleanCardNumber = cardNumber.replace(/\s/g, "");
+  if (random < 0.85) {
+    // 25% chance of failure
+    await wait(2000, signal);
 
-  // Simulate a declined card
-  if (cleanCardNumber.endsWith("0000")) {
     return {
       success: false,
-      message: "Payment declined. Please try another card."
+      message: "Payment declined: Insufficient funds.",
+      transactionId,
+      amount: Number(amount)
     };
   }
 
-  // Simulate successful payment
+  // 15% chance of a delayed response
+  // Frontend will cancel this after 6 seconds.
+  await wait(8000, signal);
+
   return {
-    success: true,
-    message: "Payment successful!",
-    transactionId: `TXN-${Date.now()}`,
-    amount: numericAmount
+    success: false,
+    message: "Payment response delayed.",
+    transactionId,
+    amount: Number(amount)
   };
-};
+}

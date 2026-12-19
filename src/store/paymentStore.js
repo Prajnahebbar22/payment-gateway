@@ -1,4 +1,3 @@
-// Initial payment state
 
 export const initialPaymentState = {
   status: "idle",
@@ -7,19 +6,15 @@ export const initialPaymentState = {
   amount: null
 };
 
-// Payment actions
-
 export const PAYMENT_ACTIONS = {
   START: "START",
   SUCCESS: "SUCCESS",
   FAILURE: "FAILURE",
+  TIMEOUT: "TIMEOUT",
   RESET: "RESET"
 };
 
-// Update payment state
-
 export function paymentReducer(state, action) {
-
   switch (action.type) {
 
     case PAYMENT_ACTIONS.START:
@@ -27,7 +22,8 @@ export function paymentReducer(state, action) {
         ...state,
         status: "processing",
         message: "Processing your payment...",
-        transactionId: null
+        transactionId: action.payload.transactionId,
+        amount: action.payload.amount
       };
 
     case PAYMENT_ACTIONS.SUCCESS:
@@ -44,6 +40,13 @@ export function paymentReducer(state, action) {
         ...state,
         status: "failed",
         message: action.payload.message
+      };
+
+    case PAYMENT_ACTIONS.TIMEOUT:
+      return {
+        ...state,
+        status: "timeout",
+        message: "Payment timed out. Please try again."
       };
 
     case PAYMENT_ACTIONS.RESET:
