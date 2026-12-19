@@ -200,3 +200,17 @@ body {
     font-size: 13px;
   }
 }
+.attempt-info {
+  text-align: center;
+  color: #243b6b;
+  font-weight: bold;
+  margin-top: 20px;
+}
+
+.payment-result {
+  margin-top: 20px;
+  padding: 12px;
+  background: #f1f5f9;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}

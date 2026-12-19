@@ -67,7 +67,7 @@ function App() {
     );
   }
 
-  // Validate form fields
+  // Validate all fields
   const errors = {
     cardholder:
       cardholder.trim().length < 2
@@ -123,7 +123,7 @@ function App() {
   const displayAmount = Number(amount || 0).toFixed(2);
   const currencySymbol = currency === "INR" ? "₹" : "$";
 
-  // Submit payment
+  // Submit or retry payment
   async function handleSubmit(event) {
     event.preventDefault();
 
@@ -137,25 +137,36 @@ function App() {
 
     if (!isFormValid) return;
 
-    // Create one ID for this transaction.
-    // Future retries will reuse this same ID.
+    // Stop if payment already succeeded or retry limit reached
+    if (
+      paymentState.status === "success" ||
+      paymentState.attemptCount >= 3
+    ) {
+      return;
+    }
+
+    // Generate ID only on the first attempt.
+    // Reuse it for every retry.
     const currentTransactionId =
       transactionId || crypto.randomUUID();
 
     setTransactionId(currentTransactionId);
 
+    // Calculate current attempt
+    const currentAttempt = paymentState.attemptCount + 1;
+
     dispatch({
       type: PAYMENT_ACTIONS.START,
       payload: {
         transactionId: currentTransactionId,
-        amount: Number(amount)
+        amount: Number(amount),
+        attemptCount: currentAttempt
       }
     });
 
-    // Create a controller to cancel a slow request
+    // Set timeout controller
     const controller = new AbortController();
 
-    // Cancel after 6 seconds
     const timeoutId = setTimeout(() => {
       controller.abort();
     }, 6000);
@@ -178,9 +189,17 @@ function App() {
           payload: result
         });
       } else {
+        const failureMessage =
+          currentAttempt === 3
+            ? `${result.message} Maximum attempts reached.`
+            : result.message;
+
         dispatch({
           type: PAYMENT_ACTIONS.FAILURE,
-          payload: result
+          payload: {
+            ...result,
+            message: failureMessage
+          }
         });
       }
 
@@ -189,7 +208,13 @@ function App() {
 
       if (controller.signal.aborted) {
         dispatch({
-          type: PAYMENT_ACTIONS.TIMEOUT
+          type: PAYMENT_ACTIONS.TIMEOUT,
+          payload: {
+            message:
+              currentAttempt === 3
+                ? "Payment timed out. Maximum attempts reached."
+                : "Payment timed out. Please try again."
+          }
         });
       } else {
         dispatch({
@@ -201,6 +226,12 @@ function App() {
       }
     }
   }
+
+  const retryLimitReached = paymentState.attemptCount >= 3;
+
+  const canRetry =
+    paymentState.status === "failed" ||
+    paymentState.status === "timeout";
 
   return (
     <div className="container">
@@ -324,21 +355,33 @@ function App() {
             {showError("amount")}
           </p>
 
+          {/* Attempt information */}
+          {paymentState.attemptCount > 0 && (
+            <p className="attempt-info">
+              Attempt {paymentState.attemptCount} of 3
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={
               !isFormValid ||
-              paymentState.status === "processing"
+              paymentState.status === "processing" ||
+              paymentState.status === "success" ||
+              retryLimitReached
             }
           >
             {paymentState.status === "processing"
               ? "Processing..."
-              : "Pay Now"}
+              : canRetry && !retryLimitReached
+                ? "Retry Payment"
+                : "Pay Now"}
           </button>
 
           {/* Payment Result */}
           {paymentState.message && (
             <div className="payment-result">
+
               <h3>{paymentState.message}</h3>
 
               <p>
@@ -346,8 +389,17 @@ function App() {
               </p>
 
               {paymentState.status === "timeout" && (
-                <p>Your request was cancelled because it took too long.</p>
+                <p>
+                  The request was cancelled because it took too long.
+                </p>
               )}
+
+              {retryLimitReached && canRetry && (
+                <p>
+                  You have used all 3 attempts. Please contact support.
+                </p>
+              )}
+
             </div>
           )}
 

@@ -3,7 +3,8 @@ export const initialPaymentState = {
   status: "idle",
   message: "",
   transactionId: null,
-  amount: null
+  amount: null,
+  attemptCount: 0
 };
 
 export const PAYMENT_ACTIONS = {
@@ -23,7 +24,8 @@ export function paymentReducer(state, action) {
         status: "processing",
         message: "Processing your payment...",
         transactionId: action.payload.transactionId,
-        amount: action.payload.amount
+        amount: action.payload.amount,
+        attemptCount: action.payload.attemptCount
       };
 
     case PAYMENT_ACTIONS.SUCCESS:
