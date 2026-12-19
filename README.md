@@ -4,10 +4,6 @@
 
 A frontend payment gateway simulation built using React and Vite.
 
-# PayFlow – React Payment Gateway
-
-A frontend payment gateway simulation built using React and Vite.
-
 This project demonstrates payment form validation, card detection, payment processing, retry handling, and transaction history.
 
 ## Features
@@ -49,7 +45,7 @@ This project demonstrates payment form validation, card detection, payment proce
 Clone the repository:
 
 ```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
+git clone https://github.com/Prajnahebbar22/payment-gateway.git
 ```
 
 Navigate into the project:
